@@ -1,6 +1,12 @@
+# Ignore downloaded providers and working directories.
 .terraform/
+# State can contain sensitive infrastructure data.
 *.tfstate*
+# Keep local variable overrides out of Git.
 *.tfvars
+# Ignore generated deployment archives.
 *.zip
+# Ignore generated Python bytecode.
 __pycache__/
+# Keep local environment credentials out of Git.
 .env

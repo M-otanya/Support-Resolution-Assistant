@@ -1,3 +1,6 @@
+# Choose a region supporting the required models and OpenSearch.
 region = "us-east-1"
+# Replace with the Slack workspace ID, not a bot token.
 workspace_id = "T_REPLACE_ME"
+# Replace with the approved Jira project key; no API credentials belong here.
 jira_project = "SUP"

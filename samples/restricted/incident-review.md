@@ -1,0 +1,2 @@
+# Internal incident review (synthetic)
+A staging approval worker retried an expired token. Engineering should check the secret rotation timestamp and worker error logs. Never include credentials in a support ticket.

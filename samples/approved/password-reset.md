@@ -1,0 +1,2 @@
+# Approval workflow troubleshooting
+When an approval is pending, check the request ID and verify the assigned approver is active. If an approval notification was not delivered, verify the Slack channel and bot membership. Collect the request ID, timestamp and sanitized error message before escalation.

@@ -173,7 +173,8 @@ resource "aws_lambda_function" "app" {
  function_name = "${var.name}-${each.key}"
  role = aws_iam_role.lambda[each.key].arn
  runtime = "python3.12"
- handler = "handler.${each.key}"
+ # Each module has a same-named entry point, e.g. ingress.ingress.
+ handler = "${each.key}.${each.key}"
  filename = data.archive_file.app.output_path
  source_code_hash = data.archive_file.app.output_base64sha256
  timeout = each.key == "ingress" ? 5 : 120

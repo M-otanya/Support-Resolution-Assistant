@@ -2,6 +2,20 @@
 
 An AWS RAG learning MVP for approval-workflow support. Slack /ask-support -> API Gateway -> ingress Lambda -> SQS -> answer Lambda -> DynamoDB role check -> OpenSearch hybrid retrieval -> Bedrock -> ephemeral Slack response. Jira read-only sync and S3 uploads feed a separate indexing queue and Titan V2 embeddings.
 
+## Application structure
+
+Each Lambda has its own Python module and entry point. Terraform still packages the entire app directory into a shared ZIP so all modules can import common.py.
+
+| File | Lambda handler | Responsibility |
+| --- | --- | --- |
+| app/ingress.py | ingress.ingress | Verify Slack requests and queue questions |
+| app/indexer.py | indexer.indexer | Read S3 documents, chunk, embed and index |
+| app/answer.py | answer.answer | Authorize, retrieve, generate and respond |
+| app/jira.py | jira.jira | Synchronize resolved Jira issues |
+| app/common.py | Not a Lambda entry point | Shared AWS clients, secrets, HTTP, embeddings and search helpers |
+
+Existing deployments can update with Terraform plan and apply; resource names and IAM roles are unchanged.
+
 ## Deployment
 Install Terraform >=1.6 and AWS CLI; authenticate using AWS SSO or temporary credentials. In infra, copy terraform.tfvars.example to terraform.tfvars, set Slack workspace and Jira project, then terraform init, fmt, validate, plan and apply. Review costs first: OpenSearch Serverless can incur ongoing charges. No real credentials in Terraform.
 

@@ -4,8 +4,3 @@ region = "us-east-1"
 workspace_id = "T_REPLACE_ME"
 # Replace with the approved Jira project key; no API credentials belong here.
 jira_project = "SUP"
-
-# Set false to delete OpenSearch and pause RAG processing; true recreates it.
-enable_opensearch = true
-# Enable hourly Jira synchronization only after configuring credentials.
-enable_jira_sync = false

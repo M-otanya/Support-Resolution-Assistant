@@ -92,21 +92,18 @@ resource "aws_iam_role_policy_attachment" "logs" {
 }
 # Encrypt collection data at rest with an AWS-owned key.
 resource "aws_opensearchserverless_security_policy" "encryption" {
- count = var.enable_opensearch ? 1 : 0
  name = var.name
  type = "encryption"
  policy = jsonencode({Rules=[{ResourceType="collection",Resource=["collection/${var.name}"]}],AWSOwnedKey=true})
 }
 # Development endpoint is publicly reachable at the network layer but requires authorization.
 resource "aws_opensearchserverless_security_policy" "network" {
- count = var.enable_opensearch ? 1 : 0
  name = var.name
  type = "network"
  policy = jsonencode([{Rules=[{ResourceType="collection",Resource=["collection/${var.name}"]}],AllowFromPublic=true}])
 }
 # Create the vector-search collection without standby replicas for development.
 resource "aws_opensearchserverless_collection" "vectors" {
- count = var.enable_opensearch ? 1 : 0
  name = var.name
  type = "VECTORSEARCH"
  standby_replicas = "DISABLED"
@@ -114,7 +111,6 @@ resource "aws_opensearchserverless_collection" "vectors" {
 }
 # Grant indexing and answer roles data access to the passages index; IAM permissions are also required.
 resource "aws_opensearchserverless_access_policy" "data" {
- count = var.enable_opensearch ? 1 : 0
  name = var.name
  type = "data"
  policy = jsonencode([{Rules=[{ResourceType="index",Resource=["index/${var.name}/passages"],Permission=["aoss:CreateIndex","aoss:DescribeIndex","aoss:ReadDocument","aoss:WriteDocument"]}],Principal=[aws_iam_role.lambda["indexer"].arn,aws_iam_role.lambda["answer"].arn]}])
@@ -135,14 +131,16 @@ locals {
   {Effect="Allow",Action=["sqs:ReceiveMessage","sqs:DeleteMessage","sqs:GetQueueAttributes"],Resource=[aws_sqs_queue.work["answer"].arn]},
   {Effect="Allow",Action=["dynamodb:GetItem"],Resource=[aws_dynamodb_table.state.arn]},
   {Effect="Allow",Action=["secretsmanager:GetSecretValue"],Resource=[aws_secretsmanager_secret.integration["slack"].arn]},
-  {Effect="Allow",Action=["bedrock:InvokeModel"],Resource=local.bedrock_arns}
+  {Effect="Allow",Action=["bedrock:InvokeModel"],Resource=local.bedrock_arns},
+  {Effect="Allow",Action=["aoss:APIAccessAll"],Resource=[aws_opensearchserverless_collection.vectors.arn]}
  ]
  # Indexer reads documents, updates revision records and writes vector passages.
  indexer = [
   {Effect="Allow",Action=["sqs:ReceiveMessage","sqs:DeleteMessage","sqs:GetQueueAttributes"],Resource=[aws_sqs_queue.work["indexer"].arn]},
   {Effect="Allow",Action=["s3:GetObject","s3:GetObjectVersion"],Resource=["${aws_s3_bucket.docs.arn}/*"]},
   {Effect="Allow",Action=["dynamodb:GetItem","dynamodb:PutItem"],Resource=[aws_dynamodb_table.state.arn]},
-  {Effect="Allow",Action=["bedrock:InvokeModel"],Resource=local.bedrock_arns}
+  {Effect="Allow",Action=["bedrock:InvokeModel"],Resource=local.bedrock_arns},
+  {Effect="Allow",Action=["aoss:APIAccessAll"],Resource=[aws_opensearchserverless_collection.vectors.arn]}
  ]
  # Jira worker reads its secret and writes synchronized documents.
  jira = [
@@ -155,7 +153,7 @@ locals {
 resource "aws_iam_role_policy" "runtime" {
  for_each = local.functions
  role = aws_iam_role.lambda[each.key].id
- policy = jsonencode({Version="2012-10-17",Statement=concat(local.statements[each.key], var.enable_opensearch && contains(["answer","indexer"],each.key) ? [{Effect="Allow",Action=["aoss:APIAccessAll"],Resource=[aws_opensearchserverless_collection.vectors[0].arn]}] : [])})
+ policy = jsonencode({Version="2012-10-17",Statement=local.statements[each.key]})
 }
 # Package Python source into a Lambda deployment ZIP.
 data "archive_file" "app" {
@@ -186,7 +184,7 @@ resource "aws_lambda_function" "app" {
   variables = {
    TABLE = aws_dynamodb_table.state.name
    BUCKET = aws_s3_bucket.docs.id
-   SEARCH = var.enable_opensearch ? aws_opensearchserverless_collection.vectors[0].collection_endpoint : "disabled"
+   SEARCH = aws_opensearchserverless_collection.vectors.collection_endpoint
    ANSWER_QUEUE = aws_sqs_queue.work["answer"].url
    SLACK_SECRET = aws_secretsmanager_secret.integration["slack"].arn
    JIRA_SECRET = aws_secretsmanager_secret.integration["jira"].arn
@@ -202,7 +200,6 @@ resource "aws_lambda_event_source_mapping" "queue" {
  for_each = local.queues
  event_source_arn = aws_sqs_queue.work[each.key].arn
  function_name = aws_lambda_function.app[each.key].arn
- enabled = var.enable_opensearch
  batch_size = 1
 }
 # Expose an HTTPS entry point for Slack.
@@ -220,7 +217,6 @@ resource "aws_apigatewayv2_integration" "slack" {
 # Accept POST requests at the Slack command path.
 resource "aws_apigatewayv2_route" "slack" {
  api_id = aws_apigatewayv2_api.slack.id
- count = var.enable_opensearch ? 1 : 0
  route_key = "POST /slack/commands"
  target = "integrations/${aws_apigatewayv2_integration.slack.id}"
 }
@@ -256,7 +252,7 @@ resource "aws_iam_role_policy" "scheduler" {
 resource "aws_scheduler_schedule" "jira" {
  name = "${var.name}-jira"
  schedule_expression = "rate(1 hour)"
- state = var.enable_opensearch && var.enable_jira_sync ? "ENABLED" : "DISABLED"
+ state = "DISABLED"
  flexible_time_window {
   mode = "OFF"
  }
@@ -265,39 +261,4 @@ resource "aws_scheduler_schedule" "jira" {
   role_arn = aws_iam_role.scheduler.arn
  }
  depends_on = [aws_iam_role_policy.scheduler]
-}
-
-# Default to normal operation; set false in terraform.tfvars to remove search capacity.
-variable "enable_opensearch" {
- type = bool
- default = true
-}
-variable "enable_jira_sync" {
- type = bool
- default = false
-}
-
-moved {
- from = aws_opensearchserverless_security_policy.encryption
- to = aws_opensearchserverless_security_policy.encryption[0]
-}
-
-moved {
- from = aws_opensearchserverless_security_policy.network
- to = aws_opensearchserverless_security_policy.network[0]
-}
-
-moved {
- from = aws_opensearchserverless_collection.vectors
- to = aws_opensearchserverless_collection.vectors[0]
-}
-
-moved {
- from = aws_opensearchserverless_access_policy.data
- to = aws_opensearchserverless_access_policy.data[0]
-}
-
-moved {
- from = aws_apigatewayv2_route.slack
- to = aws_apigatewayv2_route.slack[0]
 }
